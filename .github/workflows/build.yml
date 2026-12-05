@@ -6,15 +6,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: unzip -o tv-launcher-code.zip -d project
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-      - run: gradle -p project assembleDebug
+      - run: |
+          set -e
+          cd project/app/src/main
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          JAR=$(ls $ANDROID_HOME/platforms/*/android.jar | sort -V | tail -1)
+          sed -i 's|<manifest |<manifest package="by.home.tvlauncher" |' AndroidManifest.xml
+          $BT/aapt2 link -o base.apk --manifest AndroidManifest.xml -I $JAR
+          mkdir classes
+          javac -source 8 -target 8 -encoding utf-8 -classpath $JAR -d classes $(find java -name '*.java')
+          $BT/d8 --lib $JAR --min-api 23 --output . $(find classes -name '*.class')
+          zip -j base.apk classes.dex
+          $BT/zipalign -f 4 base.apk aligned.apk
+          keytool -genkeypair -keystore key.jks -storepass android -keypass android -alias k -keyalg RSA -validity 10000 -dname CN=home
+          $BT/apksigner sign --ks key.jks --ks-pass pass:android --out $GITHUB_WORKSPACE/launcher.apk aligned.apk
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-apk
-          path: project/app/build/outputs/apk/debug/app-debug.apk
+          path: launcher.apk
